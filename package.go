@@ -4,6 +4,7 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"sort"
 
 	"golang.org/x/tools/go/packages"
 )
@@ -43,15 +44,29 @@ func (s pkgSet) add(pkg *packages.Package) {
 	s[pkg.ID] = pkg
 
 	for k := range pkg.Imports {
-		if _, ok := s[k]; !ok {
-			s.add(pkg.Imports[k])
+		// Dedupe by package ID, the same key the set is stored under. Imports is keyed
+		// by import path, and the stdlib's vendored copies (ID prefixed with "vendor/")
+		// share an import path with the module copy, so keying by import path would
+		// drop one of them depending on map iteration order.
+		dep := pkg.Imports[k]
+		if dep == nil {
+			continue
+		}
+		if _, ok := s[dep.ID]; !ok {
+			s.add(dep)
 		}
 	}
 }
 
 func (s pkgSet) allPackages() []*packages.Package {
-	list := make([]*packages.Package, 0)
+	ids := make([]string, 0, len(s))
 	for id := range s {
+		ids = append(ids, id)
+	}
+	// stable order: lookups return the first match and callers iterate this list
+	sort.Strings(ids)
+	list := make([]*packages.Package, 0, len(ids))
+	for _, id := range ids {
 		list = append(list, s[id])
 	}
 	return list
